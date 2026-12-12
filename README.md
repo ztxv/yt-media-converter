@@ -47,7 +47,14 @@ winget install --id Python.Python.3.13 -e
 winget install --id Gyan.FFmpeg -e
 ```
 
-Reopen PowerShell after installation, navigate to the repository folder, and run `npm start`. The launcher supports the Windows Python launcher (`py`) as well as `python`.
+Reopen PowerShell after installation, navigate to the repository folder, and run `npm start`. In PowerShell you can use `npm.cmd start`. The launcher supports the Windows Python launcher (`py`) as well as `python`.
+
+The launcher checks **both FFmpeg and FFprobe**. It searches PATH, the repository's `bin` and `ffmpeg/bin` folders, then standard locations including WinGet Links and versioned Gyan.FFmpeg package folders. On macOS and Linux it also checks Homebrew and common system directories. It only changes the launcher's process environment. To override discovery, point `YOURIP_FFMPEG_DIR` at the directory containing both binaries. For example, if you extracted them to `C:\ffmpeg\bin`, run these commands in the same PowerShell session.
+
+```powershell
+$env:YOURIP_FFMPEG_DIR = 'C:\ffmpeg\bin'
+npm.cmd start
+```
 
 ### Linux
 
@@ -66,6 +73,25 @@ Install Node.js 22 or newer, Python 3.10 or newer with its `venv` support, and F
 
 Recent downloads are kept in browser memory, with a limit of ten results and a 300 MB budget for older results. Refreshing the page clears the queue, history, and settings. Playlist downloads and saved libraries are not implemented. Output quality depends on what the source video provides.
 
+## MP3 metadata and artwork
+
+Paste or drop a single supported link. In the local app, review the title and artist, expand **Album, release year and more** for the remaining fields, or select **Convert** immediately. A lookup failure does not block conversion. Each queued job keeps its edits, including fields you clear. **Settings → MP3 metadata** controls tags, thumbnail embedding and title cleanup for the session. All three start enabled. **Remove** skips the picture for one conversion.
+
+- YouRip previews selected yt-dlp music fields and reads the download's temporary info JSON again before delivery. Structured track and artist credits take priority. Fields marked **Suggested** come from the video title. The uploader, channel, upload date and playlist do not supply missing music credits.
+- A single spaced dash with a short artist prefix can suggest an artist and title. Multiple separators, ordinary hyphenated words and common non-music headings stay intact. Cleanup removes trailing bracketed labels such as `(Official Audio)`, `[Official Music Video]`, `(Lyrics)` and `(Visualizer)`. It keeps credits and version labels such as live, remix, demo, acoustic and unreleased. Check suggestions, especially on non-music videos.
+- Mutagen writes Unicode ID3v2.3 title, artist, album, album artist, genre, year, track and disc directly into a staged copy of the MP3. Multiple artists share a text field. A valid music release date can include month and day if the year is unchanged. Premiere timestamps are excluded. Players may only display the year. Duration comes from the audio itself. No source URL or separate JSON file is included in the download.
+- The picture is a YouTube video thumbnail. Its resolution can differ from the preview. Only fixed YouTube image locations for the validated video ID are tried, without redirects. Pillow checks JPEG, PNG or WebP input (4 MiB, 64–4096 pixels per side, 10 megapixels maximum) and makes a JPEG front cover up to 1000 pixels per side and 1 MiB. If unavailable, the MP3 can still be saved.
+- **Tags verified** and **Artwork verified** mean the written frames were read back and compared before delivery. A verification failure leaves the original conversion available with a warning. Disabling metadata also disables artwork and removes MP3 ID3 tags. No additional audio encoding is performed.
+- MP4 video keeps the existing conversion path. No other audio formats, local uploads, custom picture uploads or external music databases are supported. The hosted simulation does not run the editor or produce tagged files.
+
+### Checking a download
+
+Run `npm test` after setup. Tests use synthetic audio, a loopback fixture, yt-dlp, FFmpeg and FFprobe. They check tag values and cover streams after renaming and compare encoded audio hashes before and after tagging. To inspect your own authorized download with FFprobe on PATH, run the following command and look for the expected format tags and a stream with `attached_pic` set to 1 when a cover is included.
+
+```sh
+ffprobe -v error -show_format -show_streams -of json "your-file.mp3"
+```
+
 ## Updating the downloader
 
 YouTube changes regularly. If previously working videos stop converting, stop the app and run:
@@ -83,7 +109,7 @@ This updates yt-dlp and its supporting packages inside the project's Python envi
 | --- | --- |
 | `npm` is not found | Install Node.js 22 or newer and reopen the terminal. |
 | Python is missing or too old | Install Python 3.10 or newer. On macOS, run `brew install python`. |
-| FFmpeg is missing | Install FFmpeg and reopen the terminal so it is available on your PATH. |
+| FFmpeg is missing | Check that both ffmpeg and ffprobe run. Restart VS Code after a PATH change or set YOURIP_FFMPEG_DIR as described above. |
 | The app opens on a different port | Another app is using the usual port. Open the exact link printed by the launcher. |
 | Conversion fails | Read the converter error in the terminal, try a public video, and update the downloader. Private, age-restricted, region-restricted, and sign-in-required videos may not work. |
 | A long video fails | Downloads are limited to 250 MB where the source reports its size; conversions time out after ten minutes. Try a shorter video. |

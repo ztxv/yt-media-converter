@@ -9,10 +9,12 @@ import { Progress } from "@/components/ui/progress";
 import DownloadCard from "@/components/DownloadCard";
 import DropZone from "@/components/DropZone";
 import { api } from "@/lib/converter-api.select";
-import type { JobStatus } from "@/lib/converter-api";
+import MusicEditor from "@/components/MusicEditor";
+import type { JobStatus, MediaMetadata, Music, Preferences, Tags } from "@/lib/converter-api";
 import SettingsDrawer, { themeColors, type AudioQuality, type Format, type Theme, type VideoQuality } from "@/components/SettingsDrawer";
 
 interface QueueItem {
+  music?: Music;
   url: string;
   title: string;
   thumbnail: string;
@@ -20,7 +22,7 @@ interface QueueItem {
   audioQuality: AudioQuality;
   videoQuality: VideoQuality;
 }
-interface DownloadItem { blob: Blob; filename: string; title: string; thumbnail: string }
+interface DownloadItem { result?: string; blob: Blob; filename: string; title: string; thumbnail: string }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -35,6 +37,18 @@ const demoUi: typeof import("@/components/demo/DemoUi") | null = process.env.NEX
 
 export default function Home() {
   const [url, setUrl] = useState("");
+  const [preferences, setPreferences] = useState<Preferences>({ embed: true, artwork: true, cleanup: true });
+  const [meta, setMeta] = useState<MediaMetadata | null>();
+  const [edits, setEdits] = useState<Tags>({});
+  const [removed, setRemoved] = useState(false);
+  const changeUrl = useCallback((value: string) => {
+    setUrl(value);
+    setMeta(undefined);
+    setEdits({});
+    setRemoved(false);
+    setError(null);
+  }, []);
+
   const [format, setFormat] = useState<Format>("mp3");
   const [audioQuality, setAudioQuality] = useState<AudioQuality>("high");
   const [videoQuality, setVideoQuality] = useState<VideoQuality>("balanced");
@@ -57,6 +71,17 @@ export default function Home() {
   const queueLength = useRef(0);
   queueLength.current = queue.length;
 
+  const canPreview = /^(?:https?:\/\/)?(?:(?:www\.|music\.|m\.)?youtube\.com\/(?:watch\?[^#]*?v=|(?:shorts|embed|live|v)\/)|youtu\.be\/)[\w-]{11}(?:[?&#/]|$)/i.test(url.trim());
+  useEffect(() => {
+    if (demoUi || !canPreview) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const result = await api.fetchMetadata(url.trim());
+      if (active) setMeta(result);
+    }, 450);
+    return () => { active = false; clearTimeout(timer); };
+  }, [url, canPreview]);
+
   const enqueue = useCallback(async (raw: string, chosenFormat: Format, chosenAudio: AudioQuality, chosenVideo: VideoQuality) => {
     if (queueLength.current + pending.current >= 5) { setError("Queue full. Wait until a slot frees up."); return; }
     let videoUrl = raw.trim();
@@ -68,22 +93,28 @@ export default function Home() {
     pending.current += 1;
     setError(null);
     try {
-      const meta = await api.fetchMetadata(videoUrl);
+      const preview = demoUi ? await api.fetchMetadata(videoUrl) : meta;
+      const tags = preferences.cleanup ? preview?.tags : preview?.uncleaned;
+      // Snapshot visible suggestions and explicit clears. Missing fields can still arrive at download time.
+      const suggested = Object.fromEntries(Object.entries(tags ?? {}).filter(([, value]) => value));
+      const music = chosenFormat === "mp3" && !demoUi ? {
+        ...preferences, artwork: preferences.artwork && !removed, edits: { ...suggested, ...edits },
+      } : undefined;
       queueLength.current += 1;
-      setQueue(items => [...items, { url: videoUrl, title: meta?.title || "YouTube media", thumbnail: meta?.thumbnail_url || "/favicon.svg", format: chosenFormat, audioQuality: chosenAudio, videoQuality: chosenVideo }]);
-      setUrl("");
+      setQueue(items => [...items, { url: videoUrl, music, title: preview?.title || "YouTube media", thumbnail: preview?.thumbnail_url || "/favicon.svg", format: chosenFormat, audioQuality: chosenAudio, videoQuality: chosenVideo }]);
+      changeUrl("");
     } finally { pending.current -= 1; }
-  }, []);
+  }, [meta, preferences, edits, removed, changeUrl]);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       if (event.target instanceof HTMLElement && (event.target.closest("input, textarea, [data-dropzone]") || event.target.isContentEditable)) return;
       const text = event.clipboardData?.getData("text/plain")?.trim();
-      if (text) void enqueue(text, format, audioQuality, videoQuality);
+      if (text) changeUrl(text);
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, [enqueue, format, audioQuality, videoQuality]);
+  }, [changeUrl]);
 
   function triggerDownload(item: DownloadItem) {
     if (process.env.NEXT_PUBLIC_YOURIP_DEMO === "true") { setDemoNotice(value => value + 1); return; }
@@ -109,17 +140,18 @@ export default function Home() {
     setError(null);
     (async () => {
       try {
-        const id = await api.createJob({ url: next.url, format: next.format, audio_quality: next.audioQuality, video_quality: next.videoQuality });
+        const id = await api.createJob({ music: next.music, url: next.url, format: next.format, audio_quality: next.audioQuality, video_quality: next.videoQuality });
+        let ready: JobStatus;
         for (;;) {
           await sleep(600);
           const state: JobStatus = await api.getJob(id);
           setStage(state.status);
           setProgress(state.progress);
           if (state.status === "error") throw new Error(state.error || "Conversion failed.");
-          if (state.status === "ready") break;
+          if (state.status === "ready") { ready = state; break; }
         }
         const { blob, filename } = await api.fetchFile(id, `${next.title}.${next.format}`);
-        const item: DownloadItem = { blob, filename, title: next.title, thumbnail: next.thumbnail };
+        const item: DownloadItem = { blob, filename, result: ready.result, title: ready.title || next.title, thumbnail: next.thumbnail };
         setHistory(items => {
           const entries = [item, ...items];
           let bytes = 0;
@@ -181,15 +213,19 @@ export default function Home() {
             <form onSubmit={event => { event.preventDefault(); void enqueue(url, format, audioQuality, videoQuality); }} className="space-y-3">
               <div className="relative">
                 <Link2 aria-hidden size={17} strokeWidth={1.8} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <Input ref={inputRef} value={url} onChange={event => { setUrl(event.target.value); setError(null); }} placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube video URL" required
+                <Input ref={inputRef} value={url} onChange={event => { changeUrl(event.target.value); }} placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube video URL" required
                   className="h-12 rounded-xl border-white/12 bg-[#101012] pl-11 pr-4 text-sm text-zinc-100 placeholder:text-zinc-600 focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)]" />
               </div>
-              <DropZone onUrlDrop={value => void enqueue(value, format, audioQuality, videoQuality)} onActivate={() => inputRef.current?.focus()} />
+              <DropZone onUrlDrop={changeUrl} onActivate={() => inputRef.current?.focus()} />
               {demoUi && <demoUi.DemoSamples onPick={value => void enqueue(value, format, audioQuality, videoQuality)} />}
               <div className="flex flex-wrap items-center justify-between gap-2 py-0.5 text-xs text-zinc-500">
                 <span>{format === "mp3" ? `MP3 · ${audioQuality === "standard" ? "128" : audioQuality === "high" ? "192" : "320"} kbps` : `MP4 · up to ${videoQuality === "compact" ? "480" : videoQuality === "balanced" ? "720" : "1080"}p`}</span>
                 <button type="button" onClick={() => setShowSettings(true)} className="rounded text-zinc-400 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">Adjust quality</button>
               </div>
+              {!demoUi && canPreview && (format === "mp3" ?
+                <MusicEditor key={url} preferences={preferences} meta={meta} removed={removed} onRemove={setRemoved}
+                  edits={edits} onEdit={(key, value) => setEdits(current => ({ ...current, [key]: value }))} settings={() => setShowSettings(true)} />
+                : <p className="text-xs text-zinc-400">Music tags and artwork are available for MP3 only.</p>)}
               <Button type="submit" disabled={!url.trim()} className="h-11 w-full rounded-xl text-sm font-semibold shadow-none transition-[filter,transform] hover:brightness-110 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#171719] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ backgroundColor: accent, color: theme === "green" || theme === "blue" ? "#111" : "#fff" }}>
                 <ArrowDownToLine aria-hidden size={17} strokeWidth={1.9} />{loading ? "Add to queue" : `Convert to ${format.toUpperCase()}`}
@@ -231,7 +267,7 @@ export default function Home() {
         </div>
 
         {demoUi && <demoUi.DemoToast nonce={demoNotice} onDismiss={() => setDemoNotice(0)} />}
-        <AnimatePresence>{showSettings && <SettingsDrawer onClose={() => setShowSettings(false)} autoDownload={autoDownload} setAutoDownload={setAutoDownload} theme={theme} setTheme={setTheme} format={format} audioQuality={audioQuality} setAudioQuality={setAudioQuality} videoQuality={videoQuality} setVideoQuality={setVideoQuality} />}</AnimatePresence>
+        <AnimatePresence>{showSettings && <SettingsDrawer preferences={preferences} setPreferences={setPreferences} onClose={() => setShowSettings(false)} autoDownload={autoDownload} setAutoDownload={setAutoDownload} theme={theme} setTheme={setTheme} format={format} audioQuality={audioQuality} setAudioQuality={setAudioQuality} videoQuality={videoQuality} setVideoQuality={setVideoQuality} />}</AnimatePresence>
         <AnimatePresence>{showTos && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <motion.div role="dialog" aria-modal="true" aria-labelledby="terms-title" initial={{ opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2 }} className="w-full max-w-[440px] rounded-[22px] border border-white/10 bg-[#19191c] p-6 shadow-2xl shadow-black/70">
             <h2 id="terms-title" className="text-lg font-semibold tracking-tight">Use YouRip responsibly</h2>

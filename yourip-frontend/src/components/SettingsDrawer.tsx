@@ -1,5 +1,6 @@
 "use client";
 
+import type { Preferences } from "@/lib/converter-api";
 import { motion } from "motion/react";
 import { Check, X } from "lucide-react";
 import Image from "next/image";
@@ -16,7 +17,9 @@ export const themeColors: Record<Theme, string> = {
   red: "#f65a5a", green: "#61d981", blue: "#68baff", pink: "#f68bc9", purple: "#ba9aff",
 };
 
-export default function SettingsDrawer({ onClose, autoDownload, setAutoDownload, theme, setTheme, format, audioQuality, setAudioQuality, videoQuality, setVideoQuality }: {
+export default function SettingsDrawer({ preferences, setPreferences, onClose, autoDownload, setAutoDownload, theme, setTheme, format, audioQuality, setAudioQuality, videoQuality, setVideoQuality }: {
+  preferences: Preferences;
+  setPreferences: (next: Preferences) => void;
   onClose: () => void;
   autoDownload: boolean;
   setAutoDownload: (value: boolean) => void;
@@ -77,6 +80,16 @@ export default function SettingsDrawer({ onClose, autoDownload, setAutoDownload,
               ]} />
             )}
           </div>
+          {process.env.NEXT_PUBLIC_YOURIP_DEMO !== "true" && <div className="space-y-3 border-t border-white/8 pt-5">
+            <h3 className="text-sm font-medium">MP3 metadata</h3>
+            {([["embed", "Embed metadata"], ["artwork", "Include video thumbnail"], ["cleanup", "Clean video title suffixes"]] as const).map(([key, label]) =>
+              <div key={key} className="flex items-center justify-between gap-3 text-sm text-zinc-300">
+                <label htmlFor={key}>{label}</label>
+                <Switch id={key} checked={preferences[key]} disabled={key !== "embed" && !preferences.embed}
+                  onCheckedChange={value => setPreferences({ ...preferences, [key]: value })}
+                  className="data-[state=checked]:bg-[var(--accent)]" />
+              </div>)}
+          </div>}
           <div className="border-t border-white/8 pt-5">
             <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Accent color</p>
             <div className="flex gap-2" role="group" aria-label="Accent color">

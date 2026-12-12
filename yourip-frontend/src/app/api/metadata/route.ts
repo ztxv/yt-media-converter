@@ -1,12 +1,11 @@
-export async function GET(request: Request) {
-  const url = new URL(request.url).searchParams.get("url") || "";
+export const runtime = "nodejs";
+export async function POST(request: Request) {
   try {
-    const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`, {
-      signal: AbortSignal.timeout(8000),
+    const response = await fetch(`${process.env.YOURIP_BACKEND_URL || "http://127.0.0.1:8000"}/api/metadata`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: await request.text(), cache: "no-store",
     });
-    if (!response.ok) return Response.json({}, { status: 404 });
-    return Response.json(await response.json());
+    return new Response(response.body, { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   } catch {
-    return Response.json({}, { status: 502 });
+    return Response.json({ detail: "The converter is unavailable. Start YouRip with npm start." }, { status: 502 });
   }
 }

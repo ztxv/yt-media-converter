@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
  * Demo build (NEXT_PUBLIC_YOURIP_DEMO=true): a fully static export of the interface.
  *  - `output: "export"` produces plain HTML/JS/CSS; there is no server runtime to run anything.
  *  - `pageExtensions: ["tsx", "jsx", "js"]` makes Next ignore every `route.ts` file, so the API route handlers that
- *    forward to the local converter (and call YouTube's oEmbed endpoint) are not compiled at all.
+ *    forward to the local converter are not compiled at all.
  * The normal build is unchanged.
  */
 const demo = process.env.NEXT_PUBLIC_YOURIP_DEMO === "true";

@@ -11,3 +11,12 @@ __pycache__/
 .env*
 !.env.example
 .local-state/
+# Local converter binaries and temporary media
+/bin/
+/ffmpeg/
+*.info.json
+*.part
+*.tagging
+media.mp3
+media.mp4
+cookies.txt

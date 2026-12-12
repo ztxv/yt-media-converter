@@ -1,7 +1,8 @@
+import { configureTools } from './media-tools.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,7 +49,16 @@ async function availablePort(preferred) {
       server.once('error', () => resolve(false));
       server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
     });
-    if (free) return port;
+    if (!free) continue;
+    // Windows may allow an IPv4 bind alongside a dual-stack listener on ::.
+    // Check who can answer before a different app satisfies our readiness test.
+    const occupied = await new Promise(resolve => {
+      const socket = createConnection({ host: '127.0.0.1', port });
+      socket.once('connect', () => { socket.destroy(); resolve(true); });
+      socket.once('error', () => resolve(false));
+      socket.setTimeout(1000, () => { socket.destroy(); resolve(true); });
+    });
+    if (!occupied) return port;
   }
   throw new Error(`No available local port near ${preferred}. Stop an earlier app instance and retry.`);
 }
@@ -76,9 +86,9 @@ async function main() {
     console.log('\nDownloader updated. Start the app with npm start.');
     return;
   }
-  if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0) throw new Error('FFmpeg is required. macOS: brew install ffmpeg. Windows: winget install --id Gyan.FFmpeg -e (then reopen the terminal).');
+  configureTools();
   const pyHash = digest(requirements);
-  if (!installed('python-dependencies', pyHash) || spawnSync(python, ['-c', 'import fastapi, uvicorn, yt_dlp'], { stdio: 'ignore', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }).status !== 0) {
+  if (!installed('python-dependencies', pyHash) || spawnSync(python, ['-c', 'import fastapi, uvicorn, yt_dlp, mutagen, PIL'], { stdio: 'ignore', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }).status !== 0) {
     console.log('\nInstalling converter dependencies…');
     await run(python, ['-m', 'pip', 'install', '-r', requirements]);
     writeFileSync(join(state, 'python-dependencies'), pyHash);
