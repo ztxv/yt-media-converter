@@ -15,7 +15,9 @@ function filenameFromDisposition(header: string, fallback: string): string {
 export const liveApi: ConverterApi = {
   async fetchMetadata(url): Promise<MediaMetadata | null> {
     try {
-      const response = await fetch(`/api/metadata?url=${encodeURIComponent(url)}`);
+      const response = await fetch("/api/metadata", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+      });
       return response.ok ? await response.json() : null;
     } catch { return null; }
   },

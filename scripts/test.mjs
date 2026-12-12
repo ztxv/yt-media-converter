@@ -1,3 +1,4 @@
+import { configureTools } from './media-tools.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -8,5 +9,6 @@ if (!existsSync(python)) {
   console.error('Run npm start once to install the project dependencies, then retry npm test.');
   process.exit(1);
 }
+configureTools();
 const result = spawnSync(python, ['-m', 'unittest', 'discover', '-s', 'yourip-backend/tests', '-v'], { cwd: root, stdio: 'inherit', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
 process.exit(result.status ?? 1);

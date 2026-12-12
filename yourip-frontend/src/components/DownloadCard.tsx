@@ -3,7 +3,8 @@
 import { Download, FileAudio2, FileVideo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export default function DownloadCard({ title, thumbnail, filename, onDownload, downloading }: {
+export default function DownloadCard({ result, title, thumbnail, filename, onDownload, downloading }: {
+  result?: string;
   title: string;
   thumbnail: string;
   filename: string;
@@ -22,6 +23,7 @@ export default function DownloadCard({ title, thumbnail, filename, onDownload, d
           {isVideo ? <FileVideo2 aria-hidden size={14} strokeWidth={1.8} /> : <FileAudio2 aria-hidden size={14} strokeWidth={1.8} />}
           <span className="truncate">{filename}</span>
         </p>
+        {result && <p className="mt-1 text-xs text-zinc-300">{result}</p>}
       </div>
       <Button type="button" variant="ghost" size="icon" onClick={onDownload} disabled={downloading}
         aria-label={`Download ${filename}`} title={`Download ${filename}`}
